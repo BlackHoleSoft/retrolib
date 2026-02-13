@@ -18,6 +18,9 @@ WEB чат с ИИ агентом для поиска информации по 
 - Qdrant (векторная БД, self-hosted, оптимизирована под ресурсы <1GB RAM) (001-ai-retro-docs)
 - Qwen3 4B (локальная LLM модель с OpenAI-compatible API) (001-ai-retro-docs)
 - IndexedDB + Dexie.js (клиентское хранилище) (001-ai-retro-docs)
+- TypeScript (Node.js 20+, ES2022) (002-docs-upload-system)
+- TypeScript (Node.js 20+ для бэкенда, ES2022 для фронтенда) + Fastify 4+ (backend), React 18+ (frontend), Vite 5+ (сборщик), Tailwind CSS 3.4+ + shadcn/ui (UI) (002-docs-upload-system)
+- Файловая система (`/data/documents/`) для хранения файлов, Qdrant (векторная БД) для индексации документов, IndexedDB + Dexie.js (клиентское хранилище) (002-docs-upload-system)
 
 ## Recent Changes
 - 001-ai-retro-docs: Added React + Vite + Tailwind + shadcn/ui stack

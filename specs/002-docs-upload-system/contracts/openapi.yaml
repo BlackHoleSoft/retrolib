@@ -1,0 +1,963 @@
+openapi: 3.0.3
+info:
+  title: RetroLib Document Management API
+  description: API для управления технической документацией ретро автомобилей
+  version: 1.0.0
+  contact:
+    name: RetroLib Team
+
+servers:
+  - url: http://localhost:3000/api
+    description: Development server
+
+security:
+  - BearerAuth: []
+
+tags:
+  - name: Authentication
+    description: Аутентификация и авторизация
+  - name: Documents
+    description: Управление документами
+  - name: Categories
+    description: Управление категориями
+  - name: Search
+    description: Поиск по документам
+  - name: Upload
+    description: Загрузка файлов
+
+paths:
+  # Authentication
+  /auth/login:
+    post:
+      tags:
+        - Authentication
+      summary: Вход в систему
+      description: Аутентификация администратора и получение JWT токена
+      security: []
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/LoginRequest'
+      responses:
+        '200':
+          description: Успешная аутентификация
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/LoginResponse'
+        '401':
+          $ref: '#/components/responses/Unauthorized'
+
+  /auth/refresh:
+    post:
+      tags:
+        - Authentication
+      summary: Обновление токена
+      description: Обновление JWT токена по refresh token
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              properties:
+                refreshToken:
+                  type: string
+      responses:
+        '200':
+          description: Токен обновлен
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/LoginResponse'
+
+  # Documents
+  /documents:
+    get:
+      tags:
+        - Documents
+      summary: Список документов
+      description: Получение списка документов с пагинацией и фильтрацией
+      parameters:
+        - name: page
+          in: query
+          schema:
+            type: integer
+            default: 1
+        - name: limit
+          in: query
+          schema:
+            type: integer
+            default: 20
+            maximum: 100
+        - name: status
+          in: query
+          schema:
+            type: string
+            enum: [pending, processing, completed, error]
+        - name: extension
+          in: query
+          schema:
+            type: string
+            enum: [pdf, txt, md]
+        - name: categoryId
+          in: query
+          schema:
+            type: string
+            format: uuid
+        - name: search
+          in: query
+          schema:
+            type: string
+            description: Поиск по названию
+      responses:
+        '200':
+          description: Список документов
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/PaginatedDocuments'
+
+    post:
+      tags:
+        - Documents
+      summary: Создание метаданных документа
+      description: Создание записи о документе (без загрузки файла)
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/CreateDocumentRequest'
+      responses:
+        '201':
+          description: Документ создан
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Document'
+        '400':
+          $ref: '#/components/responses/BadRequest'
+
+  /documents/{id}:
+    get:
+      tags:
+        - Documents
+      summary: Получение документа
+      description: Получение полной информации о документе
+      parameters:
+        - name: id
+          in: path
+          required: true
+          schema:
+            type: string
+            format: uuid
+      responses:
+        '200':
+          description: Информация о документе
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/DocumentWithCategories'
+        '404':
+          $ref: '#/components/responses/NotFound'
+
+    put:
+      tags:
+        - Documents
+      summary: Обновление документа
+      description: Обновление метаданных документа
+      parameters:
+        - name: id
+          in: path
+          required: true
+          schema:
+            type: string
+            format: uuid
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/UpdateDocumentRequest'
+      responses:
+        '200':
+          description: Документ обновлен
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Document'
+        '404':
+          $ref: '#/components/responses/NotFound'
+
+    delete:
+      tags:
+        - Documents
+      summary: Удаление документа
+      description: Удаление документа и связанного файла
+      parameters:
+        - name: id
+          in: path
+          required: true
+          schema:
+            type: string
+            format: uuid
+      responses:
+        '204':
+          description: Документ удален
+        '404':
+          $ref: '#/components/responses/NotFound'
+
+  /documents/{id}/download:
+    get:
+      tags:
+        - Documents
+      summary: Скачивание файла
+      description: Скачивание файла документа
+      parameters:
+        - name: id
+          in: path
+          required: true
+          schema:
+            type: string
+            format: uuid
+      responses:
+        '200':
+          description: Файл документа
+          content:
+            application/octet-stream:
+              schema:
+                type: string
+                format: binary
+        '404':
+          $ref: '#/components/responses/NotFound'
+
+  /documents/{id}/preview:
+    get:
+      tags:
+        - Documents
+      summary: Предпросмотр документа
+      description: Получение текста документа для предпросмотра
+      parameters:
+        - name: id
+          in: path
+          required: true
+          schema:
+            type: string
+            format: uuid
+        - name: maxLength
+          in: query
+          description: Максимальное количество символов
+          schema:
+            type: integer
+            default: 5000
+      responses:
+        '200':
+          description: Текст документа
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/DocumentPreview'
+
+  /documents/{id}/reindex:
+    post:
+      tags:
+        - Documents
+      summary: Переиндексация документа
+      description: Принудительная переиндексация документа
+      parameters:
+        - name: id
+          in: path
+          required: true
+          schema:
+            type: string
+            format: uuid
+      responses:
+        '202':
+          description: Переиндексация запущена
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Document'
+
+  # Categories
+  /categories:
+    get:
+      tags:
+        - Categories
+      summary: Список категорий
+      description: Получение иерархического списка категорий
+      parameters:
+        - name: parentId
+          in: query
+          schema:
+            type: string
+            format: uuid
+        - name: includeDocuments
+          in: query
+          schema:
+            type: boolean
+            default: false
+      responses:
+        '200':
+          description: Список категорий
+          content:
+            application/json:
+              schema:
+                type: array
+                items:
+                  $ref: '#/components/schemas/CategoryTree'
+
+    post:
+      tags:
+        - Categories
+      summary: Создание категории
+      description: Создание новой категории
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/CreateCategoryRequest'
+      responses:
+        '201':
+          description: Категория создана
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Category'
+        '400':
+          $ref: '#/components/responses/BadRequest'
+
+  /categories/{id}:
+    get:
+      tags:
+        - Categories
+      summary: Получение категории
+      parameters:
+        - name: id
+          in: path
+          required: true
+          schema:
+            type: string
+            format: uuid
+      responses:
+        '200':
+          description: Информация о категории
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/CategoryWithChildren'
+        '404':
+          $ref: '#/components/responses/NotFound'
+
+    put:
+      tags:
+        - Categories
+      summary: Обновление категории
+      parameters:
+        - name: id
+          in: path
+          required: true
+          schema:
+            type: string
+            format: uuid
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/UpdateCategoryRequest'
+      responses:
+        '200':
+          description: Категория обновлена
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Category'
+        '404':
+          $ref: '#/components/responses/NotFound'
+
+    delete:
+      tags:
+        - Categories
+      summary: Удаление категории
+      description: Удаление категории с опцией переноса документов
+      parameters:
+        - name: id
+          in: path
+          required: true
+          schema:
+            type: string
+            format: uuid
+        - name: moveToCategoryId
+          in: query
+          schema:
+            type: string
+            format: uuid
+      responses:
+        '204':
+          description: Категория удалена
+        '400':
+          description: Нельзя удалить категорию с документами без указания moveToCategoryId
+        '404':
+          $ref: '#/components/responses/NotFound'
+
+  # Search
+  /search:
+    get:
+      tags:
+        - Search
+      summary: Поиск по документам (FTS5)
+      description: Полнотекстовый поиск по документам через SQLite FTS5
+      parameters:
+        - name: q
+          in: query
+          required: true
+          description: Поисковый запрос
+          schema:
+            type: string
+            minLength: 2
+            maxLength: 200
+        - name: categoryIds
+          in: query
+          description: Фильтр по категориям (через запятую)
+          schema:
+            type: string
+        - name: extensions
+          in: query
+          description: Фильтр по расширениям (через запятую pdf,txt,md)
+          schema:
+            type: string
+        - name: limit
+          in: query
+          schema:
+            type: integer
+            default: 20
+            maximum: 50
+        - name: offset
+          in: query
+          schema:
+            type: integer
+            default: 0
+      responses:
+        '200':
+          description: Результаты поиска
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/SearchResults'
+
+  /search/semantic:
+    get:
+      tags:
+        - Search
+      summary: Семантический поиск (Vector Search)
+      description: Поиск по смыслу через векторную базу данных Qdrant
+      parameters:
+        - name: q
+          in: query
+          required: true
+          description: Поисковый запрос (смысловой)
+          schema:
+            type: string
+            minLength: 2
+            maxLength: 500
+        - name: categoryIds
+          in: query
+          description: Фильтр по категориям (через запятую)
+          schema:
+            type: string
+        - name: minScore
+          in: query
+          description: Минимальный score схожести (0.0 - 1.0)
+          schema:
+            type: number
+            format: float
+            minimum: 0.0
+            maximum: 1.0
+            default: 0.7
+        - name: limit
+          in: query
+          description: Максимальное количество результатов
+          schema:
+            type: integer
+            default: 10
+            maximum: 50
+      responses:
+        '200':
+          description: Результаты семантического поиска
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/SemanticSearchResults'
+
+  # Upload
+  /upload:
+    post:
+      tags:
+        - Upload
+      summary: Загрузка файла
+      description: Загрузка файла документа
+      requestBody:
+        required: true
+        content:
+          multipart/form-data:
+            schema:
+              type: object
+              properties:
+                file:
+                  type: string
+                  format: binary
+                  description: Файл для загрузки (PDF, TXT, MD)
+                title:
+                  type: string
+                  description: Название документа
+                description:
+                  type: string
+                  description: Описание документа
+                categoryIds:
+                  type: string
+                  description: JSON массив ID категорий
+      responses:
+        '201':
+          description: Файл загружен
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Document'
+        '400':
+          $ref: '#/components/responses/BadRequest'
+        '413':
+          $ref: '#/components/responses/TooLarge'
+
+  /upload/batch:
+    post:
+      tags:
+        - Upload
+      summary: Пакетная загрузка
+      description: Одновременная загрузка нескольких файлов
+      requestBody:
+        required: true
+        content:
+          multipart/form-data:
+            schema:
+              type: object
+              properties:
+                files:
+                  type: array
+                  items:
+                    type: string
+                    format: binary
+                  description: Файлы для загрузки (макс 10)
+                defaultCategoryIds:
+                  type: string
+                  description: JSON массив ID категорий по умолчанию
+      responses:
+        '201':
+          description: Файлы загружены
+          content:
+            application/json:
+              schema:
+                type: object
+                properties:
+                  successful:
+                    type: array
+                    items:
+                      $ref: '#/components/schemas/Document'
+                  failed:
+                    type: array
+                    items:
+                      type: object
+                      properties:
+                        filename:
+                          type: string
+                        error:
+                          type: string
+
+components:
+  securitySchemes:
+    BearerAuth:
+      type: http
+      scheme: bearer
+      bearerFormat: JWT
+
+  schemas:
+    # Requests
+    LoginRequest:
+      type: object
+      required:
+        - username
+        - password
+      properties:
+        username:
+          type: string
+          minLength: 3
+          maxLength: 50
+        password:
+          type: string
+          minLength: 6
+          maxLength: 100
+
+    CreateDocumentRequest:
+      type: object
+      required:
+        - title
+        - categoryIds
+      properties:
+        title:
+          type: string
+          minLength: 1
+          maxLength: 255
+        description:
+          type: string
+          maxLength: 2000
+        categoryIds:
+          type: array
+          items:
+            type: string
+            format: uuid
+
+    UpdateDocumentRequest:
+      type: object
+      properties:
+        title:
+          type: string
+          minLength: 1
+          maxLength: 255
+        description:
+          type: string
+          maxLength: 2000
+        categoryIds:
+          type: array
+          items:
+            type: string
+            format: uuid
+
+    CreateCategoryRequest:
+      type: object
+      required:
+        - name
+      properties:
+        name:
+          type: string
+          minLength: 1
+          maxLength: 100
+        description:
+          type: string
+          maxLength: 500
+        parentId:
+          type: string
+          format: uuid
+        sortOrder:
+          type: integer
+          default: 0
+        color:
+          type: string
+          pattern: '^#[0-9A-Fa-f]{6}$'
+
+    UpdateCategoryRequest:
+      type: object
+      properties:
+        name:
+          type: string
+          minLength: 1
+          maxLength: 100
+        description:
+          type: string
+          maxLength: 500
+        sortOrder:
+          type: integer
+        color:
+          type: string
+          pattern: '^#[0-9A-Fa-f]{6}$'
+
+    # Responses
+    LoginResponse:
+      type: object
+      properties:
+        accessToken:
+          type: string
+        refreshToken:
+          type: string
+        expiresIn:
+          type: integer
+          description: Время жизни токена в секундах
+        user:
+          type: object
+          properties:
+            id:
+              type: string
+            username:
+              type: string
+
+    Document:
+      type: object
+      properties:
+        id:
+          type: string
+          format: uuid
+        title:
+          type: string
+        description:
+          type: string
+        originalFilename:
+          type: string
+        fileSize:
+          type: integer
+          description: Размер в байтах
+        mimeType:
+          type: string
+        extension:
+          type: string
+          enum: [pdf, txt, md]
+        pageCount:
+          type: integer
+          nullable: true
+        wordCount:
+          type: integer
+          nullable: true
+        status:
+          type: string
+          enum: [pending, processing, completed, error]
+        errorMessage:
+          type: string
+          nullable: true
+        createdAt:
+          type: string
+          format: date-time
+        updatedAt:
+          type: string
+          format: date-time
+        indexedAt:
+          type: string
+          format: date-time
+          nullable: true
+        uploadedBy:
+          type: string
+
+    DocumentWithCategories:
+      allOf:
+        - $ref: '#/components/schemas/Document'
+        - type: object
+          properties:
+            categories:
+              type: array
+              items:
+                $ref: '#/components/schemas/Category'
+
+    PaginatedDocuments:
+      type: object
+      properties:
+        data:
+          type: array
+          items:
+            $ref: '#/components/schemas/Document'
+        pagination:
+          type: object
+          properties:
+            page:
+              type: integer
+            limit:
+              type: integer
+            total:
+              type: integer
+            totalPages:
+              type: integer
+            hasNext:
+              type: boolean
+            hasPrev:
+              type: boolean
+
+    Category:
+      type: object
+      properties:
+        id:
+          type: string
+          format: uuid
+        name:
+          type: string
+        description:
+          type: string
+        parentId:
+          type: string
+          format: uuid
+          nullable: true
+        sortOrder:
+          type: integer
+        color:
+          type: string
+          pattern: '^#[0-9A-Fa-f]{6}$'
+        createdAt:
+          type: string
+          format: date-time
+        updatedAt:
+          type: string
+          format: date-time
+
+    CategoryTree:
+      allOf:
+        - $ref: '#/components/schemas/Category'
+        - type: object
+          properties:
+            children:
+              type: array
+              items:
+                $ref: '#/components/schemas/CategoryTree'
+            documentCount:
+              type: integer
+              description: Количество документов в категории
+
+    CategoryWithChildren:
+      allOf:
+        - $ref: '#/components/schemas/Category'
+        - type: object
+          properties:
+            children:
+              type: array
+              items:
+                $ref: '#/components/schemas/Category'
+            documents:
+              type: array
+              items:
+                $ref: '#/components/schemas/Document'
+
+    DocumentPreview:
+      type: object
+      properties:
+        content:
+          type: string
+          description: Текстовое содержимое документа
+        truncated:
+          type: boolean
+          description: Было ли содержимое обрезано
+        totalLength:
+          type: integer
+          description: Общее количество символов в документе
+
+    SearchResult:
+      type: object
+      properties:
+        document:
+          $ref: '#/components/schemas/Document'
+        relevance:
+          type: number
+          format: float
+          description: Оценка релевантности
+        highlights:
+          type: array
+          items:
+            type: string
+          description: Фрагменты с найденными словами
+
+    SearchResults:
+      type: object
+      properties:
+        query:
+          type: string
+        results:
+          type: array
+          items:
+            $ref: '#/components/schemas/SearchResult'
+        pagination:
+          type: object
+          properties:
+            limit:
+              type: integer
+            offset:
+              type: integer
+            total:
+              type: integer
+
+    SemanticSearchResult:
+      type: object
+      properties:
+        document:
+          $ref: '#/components/schemas/Document'
+        score:
+          type: number
+          format: float
+          description: Оценка схожести (0.0 - 1.0)
+        content:
+          type: string
+          description: Текстовый фрагмент (чанк) найденного контента
+        pageNumber:
+          type: integer
+          nullable: true
+          description: Номер страницы (для PDF)
+        chunkIndex:
+          type: integer
+          description: Индекс чанка в документе
+
+    SemanticSearchResults:
+      type: object
+      properties:
+        query:
+          type: string
+        results:
+          type: array
+          items:
+            $ref: '#/components/schemas/SemanticSearchResult'
+        total:
+          type: integer
+          description: Общее количество найденных результатов
+
+    Error:
+      type: object
+      properties:
+        statusCode:
+          type: integer
+        error:
+          type: string
+        message:
+          type: string
+        details:
+          type: object
+          nullable: true
+
+  responses:
+    BadRequest:
+      description: Неверный запрос
+      content:
+        application/json:
+          schema:
+            $ref: '#/components/schemas/Error'
+          example:
+            statusCode: 400
+            error: Bad Request
+            message: "Validation failed: title is required"
+
+    Unauthorized:
+      description: Не авторизован
+      content:
+        application/json:
+          schema:
+            $ref: '#/components/schemas/Error'
+          example:
+            statusCode: 401
+            error: Unauthorized
+            message: "Invalid token"
+
+    NotFound:
+      description: Не найдено
+      content:
+        application/json:
+          schema:
+            $ref: '#/components/schemas/Error'
+          example:
+            statusCode: 404
+            error: Not Found
+            message: "Document not found"
+
+    TooLarge:
+      description: Файл слишком большой
+      content:
+        application/json:
+          schema:
+            $ref: '#/components/schemas/Error'
+          example:
+            statusCode: 413
+            error: Payload Too Large
+            message: "File size exceeds 200MB limit"

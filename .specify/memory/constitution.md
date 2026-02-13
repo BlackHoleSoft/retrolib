@@ -5,7 +5,7 @@
 
 ## Технические ограничения
 
-Для фронтенда предпочтителен React, Next + typescript
+Для фронтенда предпочтителен React с TypeScript (Next.js или Vite)
 Для бэкенда node + typescript
 
 Обязательно использование prettier
