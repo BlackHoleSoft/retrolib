@@ -1,0 +1,91 @@
+version: '3.8'
+
+services:
+  qdrant:
+    image: qdrant/qdrant:latest
+    container_name: retrolib-qdrant
+    ports:
+      - "6333:6333"
+    volumes:
+      - ./qdrant/storage:/qdrant/storage
+    environment:
+      - QDRANT__SERVICE__HTTP_PORT=6333
+      - QDRANT__SERVICE__GRPC_PORT=6334
+    networks:
+      - retrolib-network
+    healthcheck:
+      test: ["CMD", "curl", "-f", "http://localhost:6333/healthz"]
+      interval: 30s
+      timeout: 10s
+      retries: 3
+
+  qwen3-llm:
+    image: vllm/vllm-openai:latest
+    container_name: retrolib-llm
+    ports:
+      - "8000:8000"
+    volumes:
+      - ./models:/models
+    environment:
+      - CUDA_VISIBLE_DEVICES=0
+    command: >
+      --model Qwen/Qwen3-4B
+      --dtype half
+      --max-model-len 8192
+      --tensor-parallel-size 1
+    deploy:
+      resources:
+        limits:
+          memory: 4G
+        reservations:
+          memory: 2G
+    networks:
+      - retrolib-network
+    healthcheck:
+      test: ["CMD", "curl", "-f", "http://localhost:8000/health"]
+      interval: 60s
+      timeout: 30s
+      retries: 5
+      start_period: 300s
+    profiles:
+      - llm
+
+  backend:
+    build:
+      context: ../backend
+      dockerfile: Dockerfile
+    container_name: retrolib-backend
+    ports:
+      - "3001:3001"
+    environment:
+      - NODE_ENV=production
+      - PORT=3001
+      - QDRANT_URL=http://qdrant:6333
+      - LLM_API_URL=http://qwen3-llm:8000/v1
+    depends_on:
+      qdrant:
+        condition: service_healthy
+    networks:
+      - retrolib-network
+    restart: unless-stopped
+    profiles:
+      - full
+
+  frontend:
+    build:
+      context: ../frontend
+      dockerfile: Dockerfile
+    container_name: retrolib-frontend
+    ports:
+      - "80:80"
+    depends_on:
+      - backend
+    networks:
+      - retrolib-network
+    restart: unless-stopped
+    profiles:
+      - full
+
+networks:
+  retrolib-network:
+    driver: bridge

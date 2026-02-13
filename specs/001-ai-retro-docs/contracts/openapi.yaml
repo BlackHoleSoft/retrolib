@@ -1,0 +1,834 @@
+openapi: 3.0.3
+info:
+  title: RetroLib AI Chat API
+  description: |
+    API для ИИ-чата по технической документации ретро-автомобилей.
+    
+    ## Основные функции
+    - Управление диалогами (чатами)
+    - Отправка сообщений и получение ответов от ИИ-ассистента
+    - Поиск по документации
+    - Стриминг ответов через WebSocket
+    
+    ## Аутентификация
+    API работает в гостевом режиме без аутентификации.
+    
+  version: 1.0.0
+  contact:
+    name: RetroLib Team
+
+servers:
+  - url: http://localhost:3001/api
+    description: Local development server
+
+paths:
+  # Health Check
+  /health:
+    get:
+      tags:
+        - System
+      summary: Проверка состояния сервиса
+      description: Возвращает статус здоровья API и зависимостей
+      operationId: healthCheck
+      responses:
+        '200':
+          description: Сервис работает нормально
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/HealthStatus'
+        '503':
+          description: Один или несколько сервисов недоступны
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/HealthStatus'
+
+  # Chat Endpoints
+  /chats:
+    get:
+      tags:
+        - Chats
+      summary: Получить список диалогов
+      description: Возвращает список всех диалогов пользователя с пагинацией
+      operationId: getChats
+      parameters:
+        - name: limit
+          in: query
+          description: Количество диалогов на страницу
+          schema:
+            type: integer
+            minimum: 1
+            maximum: 100
+            default: 20
+        - name: offset
+          in: query
+          description: Смещение для пагинации
+          schema:
+            type: integer
+            minimum: 0
+            default: 0
+        - name: sort
+          in: query
+          description: Поле сортировки
+          schema:
+            type: string
+            enum: [createdAt, updatedAt, title]
+            default: updatedAt
+        - name: order
+          in: query
+          description: Порядок сортировки
+          schema:
+            type: string
+            enum: [asc, desc]
+            default: desc
+      responses:
+        '200':
+          description: Список диалогов
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ChatListResponse'
+
+    post:
+      tags:
+        - Chats
+      summary: Создать новый диалог
+      description: Создает новый диалог с первым сообщением пользователя
+      operationId: createChat
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/CreateChatRequest'
+      responses:
+        '201':
+          description: Диалог создан
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ChatResponse'
+        '400':
+          description: Неверные данные запроса
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ErrorResponse'
+
+  /chats/{chatId}:
+    get:
+      tags:
+        - Chats
+      summary: Получить диалог по ID
+      description: Возвращает полный диалог со всеми сообщениями
+      operationId: getChat
+      parameters:
+        - name: chatId
+          in: path
+          required: true
+          description: ID диалога
+          schema:
+            type: string
+            format: uuid
+      responses:
+        '200':
+          description: Диалог найден
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ChatResponse'
+        '404':
+          description: Диалог не найден
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ErrorResponse'
+
+    delete:
+      tags:
+        - Chats
+      summary: Удалить диалог
+      description: Удаляет диалог и все связанные сообщения
+      operationId: deleteChat
+      parameters:
+        - name: chatId
+          in: path
+          required: true
+          description: ID диалога
+          schema:
+            type: string
+            format: uuid
+      responses:
+        '204':
+          description: Диалог удален
+        '404':
+          description: Диалог не найден
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ErrorResponse'
+
+  /chats/{chatId}/messages:
+    post:
+      tags:
+        - Messages
+      summary: Отправить сообщение в диалог
+      description: |
+        Отправляет сообщение пользователя и возвращает ответ от ИИ-ассистента.
+        Для стриминга ответа используйте WebSocket.
+      operationId: sendMessage
+      parameters:
+        - name: chatId
+          in: path
+          required: true
+          description: ID диалога
+          schema:
+            type: string
+            format: uuid
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/SendMessageRequest'
+      responses:
+        '201':
+          description: Сообщение отправлено, ответ получен
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/MessageResponse'
+        '400':
+          description: Неверные данные запроса
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ErrorResponse'
+        '404':
+          description: Диалог не найден
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ErrorResponse'
+
+  /chats/{chatId}/stream:
+    post:
+      tags:
+        - Streaming
+      summary: Отправить сообщение и получить стриминговый ответ
+      description: |
+        Отправляет сообщение и возвращает SSE (Server-Sent Events) поток 
+        с токенами ответа от ИИ-ассистента в реальном времени.
+      operationId: streamMessage
+      parameters:
+        - name: chatId
+          in: path
+          required: true
+          description: ID диалога
+          schema:
+            type: string
+            format: uuid
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/SendMessageRequest'
+      responses:
+        '200':
+          description: SSE поток с токенами ответа
+          content:
+            text/event-stream:
+              schema:
+                $ref: '#/components/schemas/StreamResponse'
+
+  # Search Endpoints
+  /search:
+    post:
+      tags:
+        - Search
+      summary: Поиск по документации
+      description: |
+        Выполняет семантический поиск по технической документации.
+        Возвращает наиболее релевантные фрагменты документов.
+      operationId: searchDocuments
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/SearchRequest'
+      responses:
+        '200':
+          description: Результаты поиска
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/SearchResponse'
+
+  # Favorites Endpoints
+  /favorites:
+    get:
+      tags:
+        - Favorites
+      summary: Получить список избранных ответов
+      description: Возвращает список всех сохраненных ответов
+      operationId: getFavorites
+      parameters:
+        - name: limit
+          in: query
+          schema:
+            type: integer
+            minimum: 1
+            maximum: 100
+            default: 20
+        - name: offset
+          in: query
+          schema:
+            type: integer
+            minimum: 0
+            default: 0
+      responses:
+        '200':
+          description: Список избранных ответов
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/FavoriteListResponse'
+
+    post:
+      tags:
+        - Favorites
+      summary: Добавить ответ в избранное
+      description: Сохраняет ответ ИИ-ассистента в избранное
+      operationId: addFavorite
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/AddFavoriteRequest'
+      responses:
+        '201':
+          description: Ответ добавлен в избранное
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/FavoriteResponse'
+        '400':
+          description: Неверные данные запроса
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ErrorResponse'
+
+  /favorites/{favoriteId}:
+    get:
+      tags:
+        - Favorites
+      summary: Получить избранный ответ по ID
+      operationId: getFavorite
+      parameters:
+        - name: favoriteId
+          in: path
+          required: true
+          schema:
+            type: string
+            format: uuid
+      responses:
+        '200':
+          description: Избранный ответ найден
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/FavoriteResponse'
+        '404':
+          description: Избранный ответ не найден
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ErrorResponse'
+
+    put:
+      tags:
+        - Favorites
+      summary: Обновить избранный ответ
+      description: Обновляет заметки или другие поля избранного ответа
+      operationId: updateFavorite
+      parameters:
+        - name: favoriteId
+          in: path
+          required: true
+          schema:
+            type: string
+            format: uuid
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/UpdateFavoriteRequest'
+      responses:
+        '200':
+          description: Избранный ответ обновлен
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/FavoriteResponse'
+        '404':
+          description: Избранный ответ не найден
+
+    delete:
+      tags:
+        - Favorites
+      summary: Удалить избранный ответ
+      operationId: deleteFavorite
+      parameters:
+        - name: favoriteId
+          in: path
+          required: true
+          schema:
+            type: string
+            format: uuid
+      responses:
+        '204':
+          description: Избранный ответ удален
+        '404':
+          description: Избранный ответ не найден
+
+components:
+  schemas:
+    # Health
+    HealthStatus:
+      type: object
+      required:
+        - status
+        - timestamp
+        - services
+      properties:
+        status:
+          type: string
+          enum: [healthy, degraded, unhealthy]
+        timestamp:
+          type: string
+          format: date-time
+        services:
+          type: object
+          properties:
+            api:
+              type: string
+              enum: [up, down]
+            qdrant:
+              type: string
+              enum: [up, down]
+            ollama:
+              type: string
+              enum: [up, down]
+
+    # Chat
+    Chat:
+      type: object
+      required:
+        - id
+        - title
+        - createdAt
+        - updatedAt
+        - messages
+        - isFavorite
+      properties:
+        id:
+          type: string
+          format: uuid
+        title:
+          type: string
+          maxLength: 100
+        createdAt:
+          type: string
+          format: date-time
+        updatedAt:
+          type: string
+          format: date-time
+        messages:
+          type: array
+          items:
+            $ref: '#/components/schemas/Message'
+        isFavorite:
+          type: boolean
+          default: false
+
+    ChatListResponse:
+      type: object
+      required:
+        - data
+        - pagination
+      properties:
+        data:
+          type: array
+          items:
+            $ref: '#/components/schemas/Chat'
+        pagination:
+          $ref: '#/components/schemas/Pagination'
+
+    ChatResponse:
+      type: object
+      required:
+        - data
+      properties:
+        data:
+          $ref: '#/components/schemas/Chat'
+
+    CreateChatRequest:
+      type: object
+      required:
+        - content
+      properties:
+        content:
+          type: string
+          minLength: 1
+          maxLength: 10000
+          description: Первое сообщение пользователя
+
+    # Message
+    Message:
+      type: object
+      required:
+        - id
+        - chatId
+        - role
+        - content
+        - createdAt
+      properties:
+        id:
+          type: string
+          format: uuid
+        chatId:
+          type: string
+          format: uuid
+        role:
+          type: string
+          enum: [user, assistant]
+        content:
+          type: string
+          maxLength: 10000
+        createdAt:
+          type: string
+          format: date-time
+        sources:
+          type: array
+          items:
+            $ref: '#/components/schemas/Source'
+        metadata:
+          $ref: '#/components/schemas/MessageMetadata'
+
+    MessageMetadata:
+      type: object
+      properties:
+        processingTime:
+          type: number
+          description: Время обработки в миллисекундах
+        tokensUsed:
+          type: number
+        model:
+          type: string
+
+    SendMessageRequest:
+      type: object
+      required:
+        - content
+      properties:
+        content:
+          type: string
+          minLength: 1
+          maxLength: 10000
+
+    MessageResponse:
+      type: object
+      required:
+        - data
+      properties:
+        data:
+          $ref: '#/components/schemas/Message'
+
+    # Source
+    Source:
+      type: object
+      required:
+        - id
+        - documentName
+        - relevanceScore
+        - content
+      properties:
+        id:
+          type: string
+          format: uuid
+        documentName:
+          type: string
+          maxLength: 200
+        page:
+          type: string
+        section:
+          type: string
+        relevanceScore:
+          type: number
+          minimum: 0
+          maximum: 1
+        content:
+          type: string
+
+    # Streaming
+    StreamResponse:
+      type: object
+      oneOf:
+        - $ref: '#/components/schemas/StreamToken'
+        - $ref: '#/components/schemas/StreamComplete'
+        - $ref: '#/components/schemas/StreamError'
+
+    StreamToken:
+      type: object
+      required:
+        - type
+        - token
+      properties:
+        type:
+          type: string
+          enum: [token]
+        token:
+          type: string
+
+    StreamComplete:
+      type: object
+      required:
+        - type
+        - message
+      properties:
+        type:
+          type: string
+          enum: [complete]
+        message:
+          $ref: '#/components/schemas/Message'
+
+    StreamError:
+      type: object
+      required:
+        - type
+        - error
+      properties:
+        type:
+          type: string
+          enum: [error]
+        error:
+          $ref: '#/components/schemas/ErrorDetail'
+
+    # Search
+    SearchRequest:
+      type: object
+      required:
+        - query
+      properties:
+        query:
+          type: string
+          minLength: 1
+          maxLength: 1000
+        limit:
+          type: integer
+          minimum: 1
+          maximum: 20
+          default: 5
+        filters:
+          type: object
+          properties:
+            carBrand:
+              type: string
+            carModel:
+              type: string
+            year:
+              type: integer
+            documentType:
+              type: string
+              enum: [manual, repair_guide, parts_catalog]
+
+    SearchResponse:
+      type: object
+      required:
+        - data
+        - query
+      properties:
+        data:
+          type: array
+          items:
+            $ref: '#/components/schemas/SearchResult'
+        query:
+          type: string
+
+    SearchResult:
+      type: object
+      required:
+        - id
+        - content
+        - documentName
+        - relevanceScore
+      properties:
+        id:
+          type: string
+        content:
+          type: string
+        documentName:
+          type: string
+        page:
+          type: string
+        section:
+          type: string
+        relevanceScore:
+          type: number
+
+    # Favorites
+    Favorite:
+      type: object
+      required:
+        - id
+        - chatId
+        - messageId
+        - question
+        - answer
+        - createdAt
+      properties:
+        id:
+          type: string
+          format: uuid
+        chatId:
+          type: string
+          format: uuid
+        messageId:
+          type: string
+          format: uuid
+        question:
+          type: string
+          maxLength: 500
+        answer:
+          type: string
+          maxLength: 10000
+        sources:
+          type: array
+          items:
+            $ref: '#/components/schemas/Source'
+        createdAt:
+          type: string
+          format: date-time
+        notes:
+          type: string
+          maxLength: 1000
+
+    FavoriteListResponse:
+      type: object
+      required:
+        - data
+        - pagination
+      properties:
+        data:
+          type: array
+          items:
+            $ref: '#/components/schemas/Favorite'
+        pagination:
+          $ref: '#/components/schemas/Pagination'
+
+    FavoriteResponse:
+      type: object
+      required:
+        - data
+      properties:
+        data:
+          $ref: '#/components/schemas/Favorite'
+
+    AddFavoriteRequest:
+      type: object
+      required:
+        - chatId
+        - messageId
+      properties:
+        chatId:
+          type: string
+          format: uuid
+        messageId:
+          type: string
+          format: uuid
+        notes:
+          type: string
+          maxLength: 1000
+
+    UpdateFavoriteRequest:
+      type: object
+      properties:
+        notes:
+          type: string
+          maxLength: 1000
+
+    # Common
+    Pagination:
+      type: object
+      required:
+        - total
+        - limit
+        - offset
+        - hasMore
+      properties:
+        total:
+          type: integer
+        limit:
+          type: integer
+        offset:
+          type: integer
+        hasMore:
+          type: boolean
+
+    ErrorResponse:
+      type: object
+      required:
+        - error
+      properties:
+        error:
+          $ref: '#/components/schemas/ErrorDetail'
+
+    ErrorDetail:
+      type: object
+      required:
+        - code
+        - message
+      properties:
+        code:
+          type: string
+        message:
+          type: string
+        details:
+          type: object
+          additionalProperties: true
+
+  # Reusable parameters
+  parameters:
+    ChatIdParam:
+      name: chatId
+      in: path
+      required: true
+      description: Уникальный идентификатор диалога
+      schema:
+        type: string
+        format: uuid
+
+    PaginationLimit:
+      name: limit
+      in: query
+      description: Количество элементов на страницу
+      schema:
+        type: integer
+        minimum: 1
+        maximum: 100
+        default: 20
+
+    PaginationOffset:
+      name: offset
+      in: query
+      description: Смещение для пагинации
+      schema:
+        type: integer
+        minimum: 0
+        default: 0

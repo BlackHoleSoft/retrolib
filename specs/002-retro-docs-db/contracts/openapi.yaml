@@ -1,0 +1,807 @@
+openapi: 3.0.3
+info:
+  title: RetroDocs API
+  description: API для управления базой знаний по ретро-автомобилям
+  version: 1.0.0
+  contact:
+    name: RetroLib Team
+
+servers:
+  - url: http://localhost:3000/api
+    description: Local development server
+
+paths:
+  # Documents
+  /documents:
+    get:
+      summary: Получить список документов
+      description: Возвращает пагинированный список документов с возможностью фильтрации
+      tags:
+        - Documents
+      parameters:
+        - name: page
+          in: query
+          schema:
+            type: integer
+            default: 1
+          description: Номер страницы
+        - name: limit
+          in: query
+          schema:
+            type: integer
+            default: 20
+            maximum: 100
+          description: Количество элементов на странице
+        - name: brand
+          in: query
+          schema:
+            type: string
+          description: Фильтр по марке автомобиля
+        - name: model
+          in: query
+          schema:
+            type: string
+          description: Фильтр по модели автомобиля
+        - name: tags
+          in: query
+          schema:
+            type: string
+          description: Фильтр по тегам (через запятую)
+        - name: search
+          in: query
+          schema:
+            type: string
+          description: Поиск по названию документа
+      responses:
+        '200':
+          description: Успешный ответ
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/DocumentListResponse'
+        '400':
+          $ref: '#/components/responses/BadRequest'
+        '500':
+          $ref: '#/components/responses/InternalError'
+
+  /documents/{id}:
+    get:
+      summary: Получить документ по ID
+      description: Возвращает детальную информацию о документе
+      tags:
+        - Documents
+      parameters:
+        - name: id
+          in: path
+          required: true
+          schema:
+            type: string
+            format: uuid
+      responses:
+        '200':
+          description: Успешный ответ
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Document'
+        '404':
+          $ref: '#/components/responses/NotFound'
+        '500':
+          $ref: '#/components/responses/InternalError'
+
+    patch:
+      summary: Обновить метаданные документа
+      description: Редактирование метаданных (название, марка, модель, теги)
+      tags:
+        - Documents
+      parameters:
+        - name: id
+          in: path
+          required: true
+          schema:
+            type: string
+            format: uuid
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/UpdateDocumentRequest'
+      responses:
+        '200':
+          description: Документ обновлен
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Document'
+        '400':
+          $ref: '#/components/responses/BadRequest'
+        '404':
+          $ref: '#/components/responses/NotFound'
+        '409':
+          description: Конфликт при одновременном редактировании (last-write-wins)
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Error'
+        '500':
+          $ref: '#/components/responses/InternalError'
+
+    delete:
+      summary: Удалить документ
+      description: Удаляет документ, все версии и семантические блоки
+      tags:
+        - Documents
+      parameters:
+        - name: id
+          in: path
+          required: true
+          schema:
+            type: string
+            format: uuid
+        - name: confirm
+          in: query
+          required: true
+          schema:
+            type: boolean
+          description: Подтверждение удаления
+      responses:
+        '204':
+          description: Документ успешно удален
+        '400':
+          description: Отсутствует подтверждение
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Error'
+        '404':
+          $ref: '#/components/responses/NotFound'
+        '500':
+          $ref: '#/components/responses/InternalError'
+
+  /documents/{id}/content:
+    get:
+      summary: Получить содержимое документа
+      description: Возвращает полный текст документа с разбиением на блоки
+      tags:
+        - Documents
+      parameters:
+        - name: id
+          in: path
+          required: true
+          schema:
+            type: string
+            format: uuid
+        - name: version
+          in: query
+          schema:
+            type: integer
+          description: Номер версии (если не указан - текущая)
+      responses:
+        '200':
+          description: Успешный ответ
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/DocumentContent'
+        '404':
+          $ref: '#/components/responses/NotFound'
+        '500':
+          $ref: '#/components/responses/InternalError'
+
+  # Upload
+  /upload:
+    post:
+      summary: Загрузить один или несколько файлов
+      description: |
+        Загружает текстовые файлы (.txt, .md), извлекает метаданные и создает документы.
+        Если файл с таким хешем уже существует - создается новая версия.
+      tags:
+        - Upload
+      requestBody:
+        required: true
+        content:
+          multipart/form-data:
+            schema:
+              type: object
+              properties:
+                files:
+                  type: array
+                  items:
+                    type: string
+                    format: binary
+                  description: Файлы для загрузки (максимум 100 файлов)
+                metadata:
+                  type: string
+                  description: JSON с метаданными (brand, model, tags) - применяется ко всем файлам
+            encoding:
+              files:
+                contentType: text/plain, text/markdown
+      responses:
+        '201':
+          description: Файлы успешно загружены
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/UploadResponse'
+        '400':
+          description: Неверный формат файла или кодировка
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/UploadErrorResponse'
+        '413':
+          description: Файл слишком большой (>100MB)
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Error'
+        '429':
+          description: Слишком много запросов (rate limit)
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Error'
+        '500':
+          $ref: '#/components/responses/InternalError'
+
+  # Search
+  /search:
+    post:
+      summary: Полнотекстовый и семантический поиск
+      description: Ищет по содержимому документов с использованием векторного поиска
+      tags:
+        - Search
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/SearchRequest'
+      responses:
+        '200':
+          description: Результаты поиска
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/SearchResponse'
+        '400':
+          $ref: '#/components/responses/BadRequest'
+        '500':
+          $ref: '#/components/responses/InternalError'
+
+  /search/suggest:
+    get:
+      summary: Автодополнение поиска
+      description: Возвращает подсказки на основе введенного текста
+      tags:
+        - Search
+      parameters:
+        - name: q
+          in: query
+          required: true
+          schema:
+            type: string
+            minLength: 2
+          description: Часть поискового запроса
+        - name: limit
+          in: query
+          schema:
+            type: integer
+            default: 5
+            maximum: 10
+      responses:
+        '200':
+          description: Список подсказок
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/SuggestionsResponse'
+
+  # Versions
+  /documents/{id}/versions:
+    get:
+      summary: Получить историю версий документа
+      description: Возвращает список всех версий документа
+      tags:
+        - Versions
+      parameters:
+        - name: id
+          in: path
+          required: true
+          schema:
+            type: string
+            format: uuid
+      responses:
+        '200':
+          description: История версий
+          content:
+            application/json:
+              schema:
+                type: array
+                items:
+                  $ref: '#/components/schemas/DocumentVersion'
+        '404':
+          $ref: '#/components/responses/NotFound'
+
+  /documents/{id}/versions/{version}/rollback:
+    post:
+      summary: Откатить документ к указанной версии
+      description: Делает указанную версию активной
+      tags:
+        - Versions
+      parameters:
+        - name: id
+          in: path
+          required: true
+          schema:
+            type: string
+            format: uuid
+        - name: version
+          in: path
+          required: true
+          schema:
+            type: integer
+            minimum: 1
+      responses:
+        '200':
+          description: Версия восстановлена
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Document'
+        '404':
+          $ref: '#/components/responses/NotFound'
+        '500':
+          $ref: '#/components/responses/InternalError'
+
+  # Brands & Models (справочники)
+  /brands:
+    get:
+      summary: Получить список марок автомобилей
+      description: Возвращает уникальные марки из базы документов
+      tags:
+        - Reference
+      responses:
+        '200':
+          description: Список марок
+          content:
+            application/json:
+              schema:
+                type: array
+                items:
+                  type: string
+
+  /brands/{brand}/models:
+    get:
+      summary: Получить список моделей для марки
+      description: Возвращает уникальные модели указанной марки
+      tags:
+        - Reference
+      parameters:
+        - name: brand
+          in: path
+          required: true
+          schema:
+            type: string
+      responses:
+        '200':
+          description: Список моделей
+          content:
+            application/json:
+              schema:
+                type: array
+                items:
+                  type: string
+        '404':
+          $ref: '#/components/responses/NotFound'
+
+  /tags:
+    get:
+      summary: Получить список тегов
+      description: Возвращает все уникальные теги
+      tags:
+        - Reference
+      responses:
+        '200':
+          description: Список тегов
+          content:
+            application/json:
+              schema:
+                type: array
+                items:
+                  type: string
+
+  # Health check
+  /health:
+    get:
+      summary: Проверка состояния сервиса
+      tags:
+        - System
+      responses:
+        '200':
+          description: Сервис работает
+          content:
+            application/json:
+              schema:
+                type: object
+                properties:
+                  status:
+                    type: string
+                    enum: [ok]
+                  timestamp:
+                    type: string
+                    format: date-time
+
+components:
+  schemas:
+    # Base entities
+    Document:
+      type: object
+      required:
+        - id
+        - title
+        - brand
+        - model
+        - currentVersion
+        - createdAt
+        - updatedAt
+      properties:
+        id:
+          type: string
+          format: uuid
+        title:
+          type: string
+          maxLength: 500
+        brand:
+          type: string
+          maxLength: 100
+          example: "ВАЗ"
+        model:
+          type: string
+          maxLength: 100
+          example: "2107"
+        year:
+          type: integer
+          minimum: 1900
+          maximum: 2100
+        tags:
+          type: array
+          items:
+            type: string
+            maxLength: 50
+          maxItems: 10
+        documentType:
+          type: string
+          enum: [manual, reference, catalog, guide]
+        currentVersion:
+          type: integer
+          minimum: 1
+        createdAt:
+          type: string
+          format: date-time
+        updatedAt:
+          type: string
+          format: date-time
+
+    DocumentVersion:
+      type: object
+      required:
+        - id
+        - documentId
+        - hash
+        - versionNumber
+        - createdAt
+        - isActive
+      properties:
+        id:
+          type: string
+          format: uuid
+        documentId:
+          type: string
+          format: uuid
+        hash:
+          type: string
+          pattern: '^[a-f0-9]{64}$'
+          description: SHA-256 хеш содержимого
+        versionNumber:
+          type: integer
+          minimum: 1
+        metadata:
+          $ref: '#/components/schemas/DocumentMetadata'
+        changes:
+          type: string
+          description: Описание изменений или JSON diff
+        createdAt:
+          type: string
+          format: date-time
+        isActive:
+          type: boolean
+
+    DocumentMetadata:
+      type: object
+      required:
+        - title
+        - brand
+        - model
+      properties:
+        title:
+          type: string
+        brand:
+          type: string
+        model:
+          type: string
+        year:
+          type: integer
+        tags:
+          type: array
+          items:
+            type: string
+        documentType:
+          type: string
+
+    SemanticBlock:
+      type: object
+      required:
+        - id
+        - documentId
+        - content
+        - position
+      properties:
+        id:
+          type: string
+          format: uuid
+        documentId:
+          type: string
+          format: uuid
+        content:
+          type: string
+        position:
+          type: integer
+          minimum: 0
+        sectionTitle:
+          type: string
+          maxLength: 200
+
+    # Requests
+    UpdateDocumentRequest:
+      type: object
+      properties:
+        title:
+          type: string
+          minLength: 5
+          maxLength: 500
+        brand:
+          type: string
+          minLength: 2
+          maxLength: 100
+        model:
+          type: string
+          minLength: 1
+          maxLength: 100
+        year:
+          type: integer
+          minimum: 1900
+          maximum: 2100
+        tags:
+          type: array
+          items:
+            type: string
+            minLength: 1
+            maxLength: 50
+          maxItems: 10
+        documentType:
+          type: string
+          enum: [manual, reference, catalog, guide]
+      minProperties: 1
+
+    SearchRequest:
+      type: object
+      required:
+        - query
+      properties:
+        query:
+          type: string
+          minLength: 1
+          maxLength: 500
+          description: Поисковый запрос
+        filters:
+          type: object
+          properties:
+            brand:
+              type: string
+            model:
+              type: string
+            tags:
+              type: array
+              items:
+                type: string
+        limit:
+          type: integer
+          default: 10
+          minimum: 1
+          maximum: 50
+        offset:
+          type: integer
+          default: 0
+          minimum: 0
+
+    # Responses
+    DocumentListResponse:
+      type: object
+      required:
+        - items
+        - total
+        - page
+        - limit
+      properties:
+        items:
+          type: array
+          items:
+            $ref: '#/components/schemas/Document'
+        total:
+          type: integer
+          minimum: 0
+        page:
+          type: integer
+          minimum: 1
+        limit:
+          type: integer
+          minimum: 1
+
+    DocumentContent:
+      type: object
+      required:
+        - document
+        - blocks
+        - version
+      properties:
+        document:
+          $ref: '#/components/schemas/Document'
+        blocks:
+          type: array
+          items:
+            $ref: '#/components/schemas/SemanticBlock'
+        version:
+          $ref: '#/components/schemas/DocumentVersion'
+
+    UploadResponse:
+      type: object
+      required:
+        - success
+        - processed
+        - failed
+      properties:
+        success:
+          type: boolean
+        processed:
+          type: array
+          items:
+            type: object
+            properties:
+              filename:
+                type: string
+              documentId:
+                type: string
+                format: uuid
+              version:
+                type: integer
+              status:
+                type: string
+                enum: [created, updated]
+        failed:
+          type: array
+          items:
+            type: object
+            properties:
+              filename:
+                type: string
+              error:
+                type: string
+              code:
+                type: string
+                enum: [INVALID_FORMAT, INVALID_ENCODING, TOO_LARGE, DUPLICATE]
+
+    UploadErrorResponse:
+      allOf:
+        - $ref: '#/components/schemas/Error'
+        - type: object
+          properties:
+            details:
+              type: array
+              items:
+                type: object
+                properties:
+                  filename:
+                    type: string
+                  error:
+                    type: string
+
+    SearchResponse:
+      type: object
+      required:
+        - results
+        - total
+        - query
+      properties:
+        results:
+          type: array
+          items:
+            type: object
+            properties:
+              score:
+                type: number
+                format: float
+                minimum: 0
+                maximum: 1
+                description: Сходство (0-1)
+              block:
+                $ref: '#/components/schemas/SemanticBlock'
+              document:
+                type: object
+                properties:
+                  id:
+                    type: string
+                  title:
+                    type: string
+                  brand:
+                    type: string
+                  model:
+                    type: string
+        total:
+          type: integer
+        query:
+          type: string
+        took:
+          type: integer
+          description: Время выполнения в миллисекундах
+
+    SuggestionsResponse:
+      type: object
+      required:
+        - suggestions
+      properties:
+        suggestions:
+          type: array
+          items:
+            type: string
+          maxItems: 10
+
+    # Error schemas
+    Error:
+      type: object
+      required:
+        - error
+        - message
+      properties:
+        error:
+          type: string
+          description: Код ошибки
+        message:
+          type: string
+          description: Человекочитаемое описание
+        details:
+          type: object
+          description: Дополнительные детали
+
+  responses:
+    BadRequest:
+      description: Неверный запрос
+      content:
+        application/json:
+          schema:
+            $ref: '#/components/schemas/Error'
+
+    NotFound:
+      description: Ресурс не найден
+      content:
+        application/json:
+          schema:
+            $ref: '#/components/schemas/Error'
+
+    InternalError:
+      description: Внутренняя ошибка сервера
+      content:
+        application/json:
+          schema:
+            $ref: '#/components/schemas/Error'
